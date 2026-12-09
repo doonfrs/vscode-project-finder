@@ -1,0 +1,24 @@
+name: Publish to Open VSX
+
+# Publishes the extension to Open VSX with trusted publishing (OIDC): no access
+# token is stored in the repository. The version comes from package.json, so
+# bump it before creating the release.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npx --yes ovsx publish --trusted-publishing
