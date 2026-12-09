@@ -71,6 +71,7 @@
             max-height: 60vh;
             display: grid;
             grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+            align-content: start;
             gap: 15px;
             padding: 20px;
         }
@@ -85,7 +86,7 @@
             transition: all 0.2s ease;
             position: relative;
             text-align: center;
-            height: 120px;
+            min-height: 120px;
             justify-content: space-between;
         }
         .project-item:hover {
@@ -150,6 +151,75 @@
         .favorite-button.active {
             opacity: 1;
             color: gold;
+        }
+        .tag-button {
+            position: absolute;
+            top: 5px;
+            left: 5px;
+            font-size: 14px;
+            cursor: pointer;
+            opacity: 0;
+            transition: opacity 0.2s ease;
+            background: none;
+            border: none;
+            color: var(--foreground-color);
+            padding: 5px;
+        }
+        .project-item:hover .tag-button,
+        .project-item.selected .tag-button {
+            opacity: 0.5;
+        }
+        .project-item .tag-button:hover {
+            opacity: 1;
+        }
+        .project-tags {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 4px;
+            margin-top: 6px;
+            max-width: 100%;
+        }
+        .project-tags:empty {
+            display: none;
+        }
+        .tag-chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            font-size: 11px;
+            line-height: 16px;
+            padding: 1px 7px;
+            border-radius: 10px;
+            border: 1px solid var(--border-color);
+            background-color: var(--background-color);
+            color: var(--foreground-color);
+            cursor: pointer;
+            max-width: 100%;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            user-select: none;
+        }
+        .tag-chip:hover {
+            border-color: var(--button-background);
+        }
+        .tag-chip.active {
+            background-color: var(--button-background);
+            border-color: var(--button-background);
+            color: var(--button-foreground);
+        }
+        .tag-count {
+            opacity: 0.7;
+        }
+        .tags-filter {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            margin-top: 10px;
+        }
+        .tags-filter:empty {
+            display: none;
         }
         .controls {
             display: flex;
@@ -252,7 +322,8 @@
             <div class="close-button" id="closeButton">✕</div>
         </div>
         <div class="search-container">
-            <input type="text" id="searchInput" placeholder="Type to search projects...">
+            <input type="text" id="searchInput" placeholder="Type to search projects, or #tag to filter by tag...">
+            <div class="tags-filter" id="tagsFilter">{{tags-filter-html}}</div>
             <div class="status" id="statusText">Found {{projects-count}} projects</div>
         </div>
         <div class="project-list" id="projectList">
@@ -284,7 +355,11 @@
             
             // Elements
             const projectList = document.getElementById('projectList');
-            const projectItems = document.querySelectorAll('.project-item');
+            // Kept in display order: sortProjectsByFavorites() re-sorts it with the DOM,
+            // so projectItems[i] is always the card with data-index i
+            let projectItems = Array.from(document.querySelectorAll('.project-item'));
+            const tagsFilter = document.getElementById('tagsFilter');
+            const activeTagFilters = new Set(); // lowercase tags
             const searchInput = document.getElementById('searchInput');
             const openButton = document.getElementById('openButton');
             const newWindowToggle = document.getElementById('newWindowToggle');
@@ -305,50 +380,100 @@
                 if (projectItem) {
                     selectProject(parseInt(projectItem.dataset.index));
                 }
-                
+
                 // Check if favorite button was clicked
                 const favoriteButton = event.target.closest('.favorite-button');
                 if (favoriteButton) {
                     event.stopPropagation(); // Prevent selecting the project
                     toggleFavorite(favoriteButton.dataset.path);
+                    return;
+                }
+
+                // Check if tag button was clicked
+                const tagButton = event.target.closest('.tag-button');
+                if (tagButton) {
+                    event.stopPropagation();
+                    editTags(tagButton.dataset.path);
+                    return;
+                }
+
+                // Clicking a tag on a card toggles it as a filter
+                const tagChip = event.target.closest('.tag-chip');
+                if (tagChip) {
+                    event.stopPropagation();
+                    toggleTagFilter(tagChip.dataset.tag);
                 }
             });
-            
+
             // Handle double-click to open project
             projectList.addEventListener('dblclick', (event) => {
                 const projectItem = event.target.closest('.project-item');
-                if (projectItem && !event.target.closest('.favorite-button')) {
+                if (projectItem && !event.target.closest('.favorite-button, .tag-button, .tag-chip')) {
                     const index = parseInt(projectItem.dataset.index);
                     selectProject(index);
                     openSelectedProject();
                 }
             });
-            
+
+            // Handle tag filter bar clicks
+            tagsFilter.addEventListener('click', (event) => {
+                const tagChip = event.target.closest('.tag-chip');
+                if (tagChip) {
+                    toggleTagFilter(tagChip.dataset.tag);
+                    searchInput.focus();
+                }
+            });
+
             // Handle search input
-            searchInput.addEventListener('input', () => {
-                const searchTerm = searchInput.value.toLowerCase();
+            searchInput.addEventListener('input', () => applyFilters());
+
+            // Tags of a project item, as stored in its data-tags attribute
+            function getItemTags(item) {
+                try {
+                    const tags = JSON.parse(item.dataset.tags || '[]');
+                    return Array.isArray(tags) ? tags : [];
+                } catch (error) {
+                    return [];
+                }
+            }
+
+            // Show only projects matching the search text, any #tag search terms
+            // (prefix match) and every active tag filter; then select the first one
+            function applyFilters() {
+                const terms = searchInput.value.toLowerCase().trim().split(/\s+/).filter(Boolean);
+                const tagTerms = terms
+                    .filter(term => term.startsWith('#'))
+                    .map(term => term.replace(/^#+/, ''))
+                    .filter(Boolean);
+                const textTerm = terms.filter(term => !term.startsWith('#')).join(' ');
+                const isFiltering = terms.length > 0 || activeTagFilters.size > 0;
                 let visibleCount = 0;
                 let firstVisibleIndex = -1;
-                
-                projectItems.forEach((item, index) => {
+
+                projectItems.forEach((item) => {
                     const projectName = item.querySelector('.project-name').textContent.toLowerCase();
                     const projectPath = item.querySelector('.project-path').textContent.toLowerCase();
-                    const isVisible = projectName.includes(searchTerm) || projectPath.includes(searchTerm);
+                    const itemTags = getItemTags(item).map(tag => tag.toLowerCase());
+
+                    const matchesText = !textTerm || projectName.includes(textTerm) || projectPath.includes(textTerm);
+                    const matchesTagTerms = tagTerms.every(term => itemTags.some(tag => tag.startsWith(term)));
+                    const matchesTagFilters = Array.from(activeTagFilters).every(tag => itemTags.includes(tag));
+                    const isVisible = matchesText && matchesTagTerms && matchesTagFilters;
                     item.style.display = isVisible ? 'flex' : 'none';
-                    
+
                     if (isVisible) {
                         visibleCount++;
                         if (firstVisibleIndex === -1) {
-                            firstVisibleIndex = index;
+                            firstVisibleIndex = parseInt(item.dataset.index);
                         }
                     }
                 });
-                
+
                 // Update status text
-                statusText.textContent = searchTerm 
+                statusText.textContent = isFiltering
                     ? 'Found ' + visibleCount + ' matching projects'
                     : 'Found ' + projectItems.length + ' projects';
-                
+
                 // Select the first visible project
                 if (firstVisibleIndex !== -1) {
                     selectProject(firstVisibleIndex);
@@ -358,11 +483,95 @@
                     openButton.disabled = true;
                     projectItems.forEach(item => item.classList.remove('selected'));
                 }
-            });
+
+                updateTagChipStates();
+            }
+
+            // Add or remove a tag from the active filters
+            function toggleTagFilter(tag) {
+                const key = (tag || '').toLowerCase();
+                if (!key) return;
+                if (activeTagFilters.has(key)) {
+                    activeTagFilters.delete(key);
+                } else {
+                    activeTagFilters.add(key);
+                }
+                applyFilters();
+            }
+
+            // Highlight chips (in the filter bar and on cards) whose tag is an active filter
+            function updateTagChipStates() {
+                document.querySelectorAll('.tag-chip').forEach(chip => {
+                    chip.classList.toggle('active', activeTagFilters.has((chip.dataset.tag || '').toLowerCase()));
+                });
+            }
+
+            // Ask the extension to edit a project's tags
+            function editTags(projectPath) {
+                vscode.postMessage({ command: 'editTags', projectPath: projectPath });
+            }
+
+            // Escape text for HTML (same as escapeHtml in projectFinderWebview.ts)
+            function escapeHtml(text) {
+                return String(text)
+                    .replace(/&/g, '&amp;')
+                    .replace(/</g, '&lt;')
+                    .replace(/>/g, '&gt;')
+                    .replace(/"/g, '&quot;')
+                    .replace(/'/g, '&#39;');
+            }
+
+            // A tag chip (same markup as tagChipHtml in projectFinderWebview.ts)
+            function tagChipHtml(tag, count) {
+                const countHtml = count !== undefined ? '<span class="tag-count">' + count + '</span>' : '';
+                return '<span class="tag-chip" data-tag="' + escapeHtml(tag) + '">#' + escapeHtml(tag) + countHtml + '</span>';
+            }
+
+            // Rebuild the filter bar from the tags on all cards
+            function renderTagsFilter() {
+                const counts = new Map();
+                projectItems.forEach(item => {
+                    getItemTags(item).forEach(tag => {
+                        const key = tag.toLowerCase();
+                        const entry = counts.get(key);
+                        if (entry) {
+                            entry.count++;
+                        } else {
+                            counts.set(key, { tag: tag, count: 1 });
+                        }
+                    });
+                });
+                // Drop filters for tags no project has any more
+                Array.from(activeTagFilters).forEach(key => {
+                    if (!counts.has(key)) activeTagFilters.delete(key);
+                });
+                tagsFilter.innerHTML = Array.from(counts.values())
+                    .sort((a, b) => a.tag.localeCompare(b.tag))
+                    .map(entry => tagChipHtml(entry.tag, entry.count))
+                    .join('');
+            }
+
+            // Show a project's new tags after they were edited
+            function updateProjectTags(projectPath, tags) {
+                const item = projectItems.find(i => i.dataset.path === projectPath);
+                if (!item) return;
+                item.dataset.tags = JSON.stringify(tags);
+                item.querySelector('.project-tags').innerHTML = tags.map(tag => tagChipHtml(tag)).join('');
+                const previousIndex = selectedIndex;
+                renderTagsFilter();
+                applyFilters();
+                // Keep the edited project selected if it is still visible
+                const editedIndex = parseInt(item.dataset.index);
+                if (item.style.display !== 'none') {
+                    selectProject(editedIndex);
+                } else if (previousIndex >= 0 && projectItems[previousIndex].style.display !== 'none') {
+                    selectProject(previousIndex);
+                }
+            }
             
             // Handle keyboard navigation
             document.addEventListener('keydown', (event) => {
-                const visibleItems = Array.from(projectItems).filter(
+                const visibleItems = projectItems.filter(
                     item => item.style.display !== 'none'
                 );
                 
@@ -386,6 +595,13 @@
                         break;
                     case 'Escape':
                         vscode.postMessage({ command: 'close' });
+                        break;
+                    default:
+                        // Alt+T: edit the selected project's tags
+                        if (event.altKey && !event.ctrlKey && !event.metaKey && event.code === 'KeyT' && selectedIndex >= 0) {
+                            event.preventDefault();
+                            editTags(projectItems[selectedIndex].dataset.path);
+                        }
                         break;
                 }
             });
@@ -446,7 +662,7 @@
             
             // Function to sort projects by favorites
             function sortProjectsByFavorites() {
-                const projectsArray = Array.from(projectItems);
+                const projectsArray = projectItems.slice();
                 
                 // Sort projects: favorites first, then alphabetically
                 projectsArray.sort((a, b) => {
@@ -475,11 +691,10 @@
                 projectsArray.forEach((item, index) => {
                     item.dataset.index = index;
                 });
+                projectItems = projectsArray;
                 
-                // Select the first project
-                if (projectsArray.length > 0) {
-                    selectProject(0);
-                }
+                // Re-apply search and tag filters, selecting the first visible project
+                applyFilters();
             }
             
             // Function to select a project
@@ -542,6 +757,12 @@
                     case 'updateNewWindowMode':
                         isNewWindowMode = message.isNewWindowMode;
                         newWindowToggle.checked = isNewWindowMode;
+                        break;
+                    case 'updateTags':
+                        updateProjectTags(message.projectPath, message.tags);
+                        break;
+                    case 'focusSearch':
+                        searchInput.focus();
                         break;
                 }
             });
