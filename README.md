@@ -213,6 +213,10 @@ On Windows, Git Bash style paths (e.g., `/c/Users/YourName/Projects`) are automa
 
 ## 📋 Release Notes
 
+### 0.0.14
+
+- Releases are now published automatically to the VS Code Marketplace and Open VSX from GitHub Actions, using trusted publishing (no stored access tokens)
+
 ### 0.0.13
 
 - Added project tags, stored in `.project-info.yml` in each project folder ([#1](https://github.com/doonfrs/vscode-project-finder/issues/1))
