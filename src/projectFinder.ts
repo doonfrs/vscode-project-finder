@@ -4,6 +4,14 @@ import * as path from 'path';
 import * as os from 'os';
 import { ProjectItem } from './types';
 import { getWebviewContent } from './webview/projectFinderWebview';
+import { readProjectTags, writeProjectTags, normalizeTags } from './utils/projectInfo';
+
+/**
+ * Tags as shown in the native QuickPick detail line: "#freelance #paid"
+ */
+function formatTagsDetail(tags: string[]): string {
+  return tags.map(tag => `#${tag}`).join(' ');
+}
 
 export class ProjectFinderProvider {
   private context: vscode.ExtensionContext;
@@ -219,7 +227,12 @@ export class ProjectFinderProvider {
 
     // Create QuickPick instead of using showQuickPick to handle keyboard events
     const quickPick = vscode.window.createQuickPick<ProjectItem>();
-    quickPick.items = projects;
+    const editTagsButton: vscode.QuickInputButton = {
+      iconPath: new vscode.ThemeIcon('tag'),
+      tooltip: 'Edit tags'
+    };
+    const withButtons = (items: ProjectItem[]) => items.map(item => ({ ...item, buttons: [editTagsButton] }));
+    quickPick.items = withButtons(projects);
     quickPick.placeholder = 'Select a project to open (Press Enter or Shift+Enter for new window)';
     quickPick.matchOnDescription = true;
     quickPick.matchOnDetail = true;
@@ -288,7 +301,35 @@ export class ProjectFinderProvider {
     });
 
     // Clean up when quick pick is closed
+    // Edit a project's tags from its item button. The input box hides the
+    // QuickPick, so skip the cleanup below while editing and show it again after.
+    let isEditingTags = false;
+    quickPick.onDidTriggerItemButton(async event => {
+      if (event.button !== editTagsButton) {
+        return;
+      }
+      const projectPath = event.item.path;
+      isEditingTags = true;
+      const tags = await this.editProjectTags(projectPath);
+      isEditingTags = false;
+
+      if (tags !== undefined) {
+        const project = projects.find(p => p.path === projectPath);
+        if (project) {
+          project.tags = tags;
+          project.detail = tags.length > 0 ? formatTagsDetail(tags) : undefined;
+        }
+      }
+      const value = quickPick.value;
+      quickPick.items = withButtons(projects);
+      quickPick.value = value;
+      quickPick.show();
+    });
+
     quickPick.onDidHide(() => {
+      if (isEditingTags) {
+        return;
+      }
       statusBarItem.dispose();
       keyDetectionDisposable.dispose();
     });
@@ -373,11 +414,7 @@ export class ProjectFinderProvider {
                 const isValidProject = !this.enableProjectIndicators || this.isValidProject(projectPath);
                 
                 if (isValidProject) {
-                  projects.push({
-                    label: entry.name,
-                    description: projectPath,
-                    path: projectPath
-                  });
+                  projects.push(this.createProjectItem(entry.name, projectPath));
                 }
               }
             }
@@ -391,11 +428,7 @@ export class ProjectFinderProvider {
               continue;
             }
             
-            projects.push({
-              label: folderName,
-              description: actualFolderPath,
-              path: actualFolderPath
-            });
+            projects.push(this.createProjectItem(folderName, actualFolderPath));
           }
         } catch (error) {
           console.error(`Error reading directory ${actualFolderPath}:`, error);
@@ -418,6 +451,67 @@ export class ProjectFinderProvider {
       // Then sort alphabetically
       return a.label.localeCompare(b.label);
     });
+  }
+
+  /**
+   * Build a project item, reading its tags from .project-info.yml
+   */
+  private createProjectItem(label: string, projectPath: string): ProjectItem {
+    const tags = readProjectTags(projectPath);
+    return {
+      label,
+      description: projectPath,
+      detail: tags.length > 0 ? formatTagsDetail(tags) : undefined,
+      path: projectPath,
+      tags
+    };
+  }
+
+  /**
+   * Ask for a project's tags and save them to its .project-info.yml.
+   * Returns the saved tags, or undefined if the user cancelled or saving failed.
+   */
+  public async editProjectTags(projectPath: string): Promise<string[] | undefined> {
+    const currentTags = readProjectTags(projectPath);
+    const input = await vscode.window.showInputBox({
+      title: `Tags for ${path.basename(projectPath)}`,
+      prompt: 'Comma-separated tags, saved to .project-info.yml in the project folder. Leave empty to remove all tags.',
+      placeHolder: 'freelance, paid',
+      value: currentTags.join(', ')
+    });
+
+    if (input === undefined) {
+      return undefined;
+    }
+
+    const tags = normalizeTags(input);
+    try {
+      writeProjectTags(projectPath, tags);
+      return tags;
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      vscode.window.showErrorMessage(`Project Finder: could not save tags for ${path.basename(projectPath)}: ${reason}`);
+      return undefined;
+    }
+  }
+
+  /**
+   * Edit the tags of the project open in the current window
+   */
+  public async editCurrentProjectTags(): Promise<void> {
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    if (!folder || folder.uri.scheme !== 'file') {
+      vscode.window.showInformationMessage('Project Finder: open a project folder first to edit its tags.');
+      return;
+    }
+    const tags = await this.editProjectTags(folder.uri.fsPath);
+    if (tags !== undefined) {
+      vscode.window.showInformationMessage(
+        tags.length > 0
+          ? `Project Finder: tags saved (${tags.join(', ')})`
+          : 'Project Finder: tags removed'
+      );
+    }
   }
 
   /**
@@ -543,6 +637,22 @@ export class ProjectFinderProvider {
             return;
           case 'updateFavorites':
             this.updateFavorites(message.favorites);
+            return;
+          case 'editTags':
+            this.editProjectTags(message.projectPath).then(tags => {
+              if (this.activePanel !== panel) {
+                return; // Panel was closed while the input box was open
+              }
+              if (tags !== undefined) {
+                panel.webview.postMessage({
+                  command: 'updateTags',
+                  projectPath: message.projectPath,
+                  tags
+                });
+              }
+              panel.reveal(vscode.ViewColumn.Active, false);
+              panel.webview.postMessage({ command: 'focusSearch' });
+            });
             return;
           case 'close':
             panel.dispose(); // Close the panel

@@ -17,6 +17,7 @@ Ever felt frustrated trying to find that project you worked on last week? Tired 
 - **⌨️ Keyboard-First Approach** - Access any project in milliseconds with Ctrl+Shift+Space
 - **🔍 Smart Project Detection** - Automatically identifies real projects with technology-specific icons
 - **⭐ Favorites System** - Mark and prioritize your most-used projects
+- **🏷️ Project Tags** - Tag projects (freelance, paid, client-x, ...) and filter by tag
 - **🪟 Flexible Window Control** - Open in same window (Enter) or new window (Shift+Enter)
 - **🎨 Modern UI** - Windows 11-style grid layout with technology-specific icons
 - **🔄 Smart Filtering** - Automatically ignores system folders and build artifacts
@@ -111,6 +112,27 @@ Once enabled:
 2. Select a project from the dropdown list
 3. Press Enter to open in the same window, or Shift+Enter to open in a new window
 4. Alternatively, click the split-window button to toggle "New Window Mode"
+5. Click the tag button on a project to edit its tags; type a tag name to filter by it
+
+### 🏷️ Tags
+
+Tag your projects to group and filter them, for example by client or by `freelance` / `paid` / `unpaid`.
+
+- **Add or edit tags**: hover a project and click the 🏷 button (or press `Alt+T` on the selected project), then type comma-separated tags. Leave the box empty to remove all tags.
+- **Tag the project you have open**: run **Project Finder: Edit Tags of Current Project** from the Command Palette.
+- **Filter by tag**: click a tag in the bar under the search box, or a tag on a project card. Select several tags to show only projects that have all of them. Click a tag again to clear it.
+- **Search by tag**: type `#free` in the search box to match tags starting with "free". You can combine it with normal text, e.g. `#paid shop`.
+
+Tags are saved in a `.project-info.yml` file in the project's root folder, so they travel with the project and other tools can read them. You can also write the file by hand:
+
+```yaml
+# .project-info.yml
+tags:
+  - freelance
+  - paid
+```
+
+The extension only changes the `tags` key: any other keys and comments in the file are kept. If you don't want the file in your repository, add `.project-info.yml` to `.gitignore` (or your global gitignore).
 
 ## 💡 Pro Tips
 
@@ -190,6 +212,14 @@ On Windows, Git Bash style paths (e.g., `/c/Users/YourName/Projects`) are automa
 | `projectFinder.ignoredFolders` | List of folders and files to ignore when searching for projects |
 
 ## 📋 Release Notes
+
+### 0.0.13
+
+- Added project tags, stored in `.project-info.yml` in each project folder ([#1](https://github.com/doonfrs/vscode-project-finder/issues/1))
+  - Edit tags from the finder (🏷 button or `Alt+T`), the native Quick Pick, or the "Edit Tags of Current Project" command
+  - Filter by clicking tags, or search with `#tag`
+- Fixed the selected project not matching the highlighted card after marking a favorite
+- Project names and paths with special characters (`<`, `&`, `"`) now display correctly
 
 ### 0.0.6
 

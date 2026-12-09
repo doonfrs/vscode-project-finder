@@ -46,14 +46,35 @@ export function getWebviewContent(
     const projectsHtml = projects.map((project, index) => {
         const technology = detectProjectTechnology(project.path);
         const iconClass = technologyToDeviconClass[technology];
-        
-        return `<div class="project-item" data-index="${index}" data-path="${project.path}">
-            <button class="favorite-button" data-path="${project.path}">☆</button>
+        const projectPath = escapeHtml(project.path);
+
+        return `<div class="project-item" data-index="${index}" data-path="${projectPath}" data-tags="${escapeHtml(JSON.stringify(project.tags))}">
+            <button class="tag-button" data-path="${projectPath}" title="Edit tags (Alt+T)">🏷</button>
+            <button class="favorite-button" data-path="${projectPath}">☆</button>
             <div class="project-icon"><i class="${iconClass}"></i></div>
-            <div class="project-name">${project.label}</div>
-            <div class="project-path">${project.description}</div>
+            <div class="project-name">${escapeHtml(project.label)}</div>
+            <div class="project-path">${escapeHtml(project.description || '')}</div>
+            <div class="project-tags">${project.tags.map(tag => tagChipHtml(tag)).join('')}</div>
         </div>`;
     }).join('');
+
+    // One filter chip per distinct tag (case-insensitive), with its project count
+    const tagCounts = new Map<string, { tag: string, count: number }>();
+    for (const project of projects) {
+        for (const tag of project.tags) {
+            const key = tag.toLowerCase();
+            const entry = tagCounts.get(key);
+            if (entry) {
+                entry.count++;
+            } else {
+                tagCounts.set(key, { tag, count: 1 });
+            }
+        }
+    }
+    const tagsFilterHtml = Array.from(tagCounts.values())
+        .sort((a, b) => a.tag.localeCompare(b.tag))
+        .map(({ tag, count }) => tagChipHtml(tag, count))
+        .join('');
     
     // Define theme colors
     const themeColors = {
@@ -84,12 +105,35 @@ export function getWebviewContent(
     });
     
     // Replace other placeholders
-    html = html.replace(/{{projects-html}}/g, projectsHtml);
+    // Use replacer functions so '$' in paths or tags is not read as a replacement pattern
+    html = html.replace(/{{projects-html}}/g, () => projectsHtml);
+    html = html.replace(/{{tags-filter-html}}/g, () => tagsFilterHtml);
     html = html.replace(/{{projects-count}}/g, projects.length.toString());
     html = html.replace(/{{new-window-checked}}/g, isNewWindowMode ? 'checked' : '');
     html = html.replace(/{{is-new-window-mode}}/g, isNewWindowMode.toString());
     
     return html;
+}
+
+/**
+ * Escape text for use in HTML content and attribute values
+ */
+function escapeHtml(text: string): string {
+    return text
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+/**
+ * A tag chip. Keep in sync with tagChipHtml() in template.html, which renders
+ * chips again after tags are edited.
+ */
+function tagChipHtml(tag: string, count?: number): string {
+    const countHtml = count !== undefined ? `<span class="tag-count">${count}</span>` : '';
+    return `<span class="tag-chip" data-tag="${escapeHtml(tag)}">#${escapeHtml(tag)}${countHtml}</span>`;
 }
 
 /**

@@ -20,6 +20,11 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.window.showInformationMessage(`Project Finder: New Window Mode ${projectFinderProvider.isNewWindowModeEnabled() ? 'Enabled' : 'Disabled'}`);
   });
 
+  // Register the command to edit the tags of the project open in this window
+  const editCurrentProjectTagsCommand = vscode.commands.registerCommand('project-finder.editCurrentProjectTags', () => {
+    projectFinderProvider.editCurrentProjectTags();
+  });
+
   // Log initial configuration
   const initialConfig = vscode.workspace.getConfiguration('projectFinder');
   const initialFolders = initialConfig.get('projectFolders', []);
@@ -62,8 +67,9 @@ export function activate(context: vscode.ExtensionContext) {
 
   context.subscriptions.push(
     disposable,
-    toggleNewWindowCommand, 
-    configListener, 
+    toggleNewWindowCommand,
+    editCurrentProjectTagsCommand,
+    configListener,
     refreshCommand
   );
 }
