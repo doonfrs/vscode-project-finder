@@ -1,8 +1,9 @@
-name: Publish to Open VSX
+name: Publish extension
 
-# Publishes the extension to Open VSX with trusted publishing (OIDC): no access
-# token is stored in the repository. The version comes from package.json, so
-# bump it before creating the release.
+# Publishes the extension to the VS Code Marketplace and Open VSX with trusted
+# publishing (OIDC): no access token is stored in the repository. Both stores
+# have a trusted publisher registered for this file (publish.yml), so keep the
+# filename. The version comes from package.json: bump it before the release.
 on:
   release:
     types: [published]
@@ -13,7 +14,19 @@ permissions:
   id-token: write
 
 jobs:
-  publish:
+  marketplace:
+    name: VS Code Marketplace
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npx --yes @vscode/vsce publish --oidc
+
+  openvsx:
+    name: Open VSX
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
